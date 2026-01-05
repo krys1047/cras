@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 20px;
+      background-color: #2b2b2b;
+      color: #ffffff;
+    }
+    input {
+      width: 100%;
+      padding: 10px;
+      font-size: 16px;
+      background-color: #444;
+      color: #ffffff;
+      border: 1px solid #5c5c5c;
+      margin-bottom: 8px;
+      border-radius: 4px;
+    }
+    input::placeholder { color: #bdbdbd; }
+    .dropdown { border: 1px solid #5c5c5c; max-height: 200px; overflow-y: auto; background-color: #3a3a3a; border-radius: 4px; }
+    .dropdown div { padding: 8px; cursor: pointer; background-color: #3a3a3a; color: #ffffff; }
+    .dropdown div:hover { background-color: #4a4a4a; }
+    .result { margin-top: 25px; border-top: 1px solid #5c5c5c; padding-top: 15px; opacity: 0; transition: opacity 0.5s ease-in-out; }
+    .result.visible { opacity: 1; }
+    .label { font-weight: bold; margin-top: 10px; color: #cfcfcf; }
+    .warning, .normal, .valve-trip, .not-found { margin-top: 20px; padding: 15px; font-weight: bold; text-align: center; }
+    .warning { background-color: #5c1e1e; border: 2px solid #cc0000; color: #ffffff; }
+    .normal { background-color: #1f4f2f; color: #ffffff; }
+    .valve-trip { background-color: #2e1f3f; border: 2px solid #6a0dad; color: #ffffff; }
+    .not-found { background-color: #5a4218; border: 2px solid #cc8400; color: #ffffff; }
+    .panel { background-color: #3a3a3a; color: #ffffff; padding: 30px 35px; border: 1px solid #ad4005; border-radius: 6px; max-width: 900px; margin: 0 auto 40px auto; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
+    .panel h2 { margin-top: 0; margin-bottom: 15px; color: #ffffff; }
+    .panel-content { max-width: 760px; margin: 0 auto; }
+
+    @keyframes shake {
+      0% { transform: translate(0,0); }
+      10% { transform: translate(-8px,8px); }
+      20% { transform: translate(8px,-8px); }
+      30% { transform: translate(-8px,8px); }
+      40% { transform: translate(8px,-8px); }
+      50% { transform: translate(-8px,8px); }
+      60% { transform: translate(8px,-8px); }
+      70% { transform: translate(-8px,8px); }
+      80% { transform: translate(8px,-8px); }
+      90% { transform: translate(-8px,8px); }
+      100% { transform: translate(0,0); }
+    }
+    @keyframes pulse { 0% { transform: scale(1); } 100% { transform: scale(1.1); } }
+
+    body.shake { animation: shake 0.5s; animation-iteration-count: 6; }
+  </style>
+</head>
+<body>
+
+  <div class="panel">
+    <div class="panel-content">
+      <center><h2>Alarm Search</h2></center>
+      <input type="text" id="search" placeholder="Start typing alarm name..." autocomplete="off" oninput="showDropdown()">
+      <div id="dropdown" class="dropdown"></div>
+      <div id="results"></div>
+    </div>
+  </div>
+
+  <div id="neodis-message" style="
+    display:none;
+    position: fixed;
+    top: 40%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: #222;
+    color: #fff;
+    padding: 30px 50px;
+    font-size: 26px;
+    font-weight: bold;
+    border-radius: 12px;
+    z-index: 9999;
+    text-align:center;
+    box-shadow: 0 0 30px rgba(0,0,0,0.6);
+  ">Neodis Detected. You are now pro. No alarms active</div>
+
+  <audio id="neodis-audio" preload="auto">
+    <source src="https://raw.githubusercontent.com/krys1047/cras/bf96d604365a0086319ffd42b12a9c05f42188f1/neodis_easter_egg.mp3" type="audio/mpeg">
+  </audio>
+
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+  <script>
+    let alarms = [];
+    const emergencyKeywords = ['trip',
+    'fuel channel leak',
+    'core water low low',
+    'core water high high',
+    'loss of offsite power',
+    'backflow',
+    'bus a unpowered',
+    'battery critically low'];
+    const normalKeywords = ['automatic a3-5 bypass',
+    'circuit overpressure',
+    'high inlet pressure',
+    'demand unmet'];
+    const valveTripKeyword = ['valve trip'];
+
+    google.script.run.withSuccessHandler(data => { alarms = data; }).getAlarmData();
+
+    function formatText(text){ return text ? text.replace(/\n/g,'<br>') : ''; }
+
+    function showDropdown() {
+      const input = document.getElementById('search').value.toLowerCase();
+      const dropdown = document.getElementById('dropdown');
+      const resultsDiv = document.getElementById('results');
+      dropdown.innerHTML = '';
+      if(!input){ resultsDiv.innerHTML=''; return; }
+      if(input==='neodis'){ triggerNeodisEasterEgg(); return; }
+      const matches = alarms.filter(a=>a.name.toLowerCase().includes(input));
+      resultsDiv.innerHTML='';
+      if(matches.length===0){ 
+        const notFound=document.createElement('div');
+        notFound.className='not-found';
+        notFound.innerHTML='Entered alarm is not currently stored in the database.<br>Verify spelling. If you believe this is a mistake, please file a bug/suggestion report.';
+        resultsDiv.appendChild(notFound);
+        return;
+      }
+      matches.forEach(a=>{
+        const option=document.createElement('div');
+        option.textContent=a.name;
+        option.onclick=()=>selectAlarm(a);
+        dropdown.appendChild(option);
+      });
+    }
+
+    function selectAlarm(alarm){
+      document.getElementById('search').value = alarm.name;
+      document.getElementById('dropdown').innerHTML = '';
+      const resultsDiv = document.getElementById('results');
+      resultsDiv.innerHTML='';
+      google.script.run.searchAlarm(alarm.name);
+      const alarmNameLower = alarm.name.toLowerCase();
+      if(valveTripKeyword.some(k=>alarmNameLower.includes(k))){
+        const vt = document.createElement('div'); vt.className='valve-trip';
+        vt.innerHTML='??? Are we fr?<br>However you managed to get a <strong>Valve Trip</strong>, please go to the <strong>#questions</strong> channel and notify as many people as you humanly possibly can (specifically <strong>kahve</strong>).';
+        resultsDiv.appendChild(vt); return;
+      }
+      if(emergencyKeywords.some(k=>alarmNameLower.includes(k))){
+        const w=document.createElement('div'); w.className='warning'; w.innerHTML='THIS ALARM IS A POTENTIAL <strong>EMERGENCY SITUATION</strong><br>ASSUME TIME CRITICAL RESOLUTION'; resultsDiv.appendChild(w);
+      }
+      if(normalKeywords.some(k=>alarmNameLower.includes(k))){
+        const n=document.createElement('div'); n.className='normal'; n.innerHTML='THIS ALARM IS EITHER <strong>NORMAL DURING START-UP</strong>OR MAY BE <strong>ACTIVE INTENTIONALLY</strong><br>CONFIRM BEFORE RESOLVING'; resultsDiv.appendChild(n);
+      }
+      const result=document.createElement('div'); result.className='result';
+      result.innerHTML=`<div class="label">Alarm Name</div><div>${alarm.name}</div>
+                        <div class="label">Definition</div><div>${formatText(alarm.definition)}</div>
+                        <div class="label">Solution</div><div>${formatText(alarm.solution)}</div>`;
+      resultsDiv.appendChild(result);
+      requestAnimationFrame(()=>{ result.classList.add('visible'); });
+    }
+
+    function triggerNeodisEasterEgg(){
+      const audio = document.getElementById('neodis-audio');
+      audio.pause(); audio.currentTime=0; audio.volume=0.7;
+      audio.play().catch(()=>{ console.warn('Audio failed to play'); });
+      const msg=document.getElementById('neodis-message');
+      msg.style.display='block';
+      msg.style.animation='pulse 0.6s infinite alternate';
+      document.body.classList.add('shake');
+
+      const endTime=Date.now()+3000;
+      (function frame(){ 
+        confetti({ particleCount:7, angle:60, spread:60, origin:{x:0} });
+        confetti({ particleCount:7, angle:120, spread:60, origin:{x:1} });
+        if(Date.now()<endTime) requestAnimationFrame(frame);
+      })();
+
+      setTimeout(()=>{
+        msg.style.display='none';
+        document.body.classList.remove('shake');
+        document.getElementById('search').value='';
+        audio.pause(); audio.currentTime=0;
+      },8000);
+    }
+  </script>
+</body>
+</html>
